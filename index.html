@@ -32,7 +32,7 @@
 </head>
 <body>
 
-<h1>茶園水文偵測儀 (BLE 4.0) v3</h1>
+<h1>茶園水文偵測儀 (BLE 4.0) v4</h1>
 
 <div class="card">
   <div class="row">
@@ -75,6 +75,20 @@
 </div>
 
 <div class="card">
+  <div style="font-weight:700; margin-bottom:8px;">探頭站號設定 / 自訂指令 (單接 1 支用)</div>
+  <div class="row">
+    <button id="btnId1" class="sec" onclick="sendSimple('SETID 1')" disabled>SETID 1</button>
+    <button id="btnId2" class="sec" onclick="sendSimple('SETID 2')" disabled>SETID 2</button>
+    <button id="btnId3" class="sec" onclick="sendSimple('SETID 3')" disabled>SETID 3</button>
+    <button id="btnId4" class="sec" onclick="sendSimple('SETID 4')" disabled>SETID 4</button>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <input id="txtCmd" type="text" placeholder="輸入指令 (如 TIME 2612011500 / CLEAR YES)" style="flex:1 1 60%; min-height:44px; padding:8px 10px; border:1px solid #bfd2c5; border-radius:8px; font-size:14px;">
+    <button id="btnSendCmd" onclick="sendCustomCmd()" disabled>送出</button>
+  </div>
+</div>
+
+<div class="card">
   <div style="font-weight:700;">接收紀錄預覽</div>
   <pre id="logBox">(尚未接收資料)</pre>
 </div>
@@ -100,6 +114,11 @@ function setConnectedUI(on) {
   document.getElementById("btnR7").disabled         = !on;
   document.getElementById("btnR21").disabled        = !on;
   document.getElementById("btnRall").disabled       = !on;
+  document.getElementById("btnId1").disabled        = !on;
+  document.getElementById("btnId2").disabled        = !on;
+  document.getElementById("btnId3").disabled        = !on;
+  document.getElementById("btnId4").disabled        = !on;
+  document.getElementById("btnSendCmd").disabled    = !on;
 }
 
 function appendLog(txt) {
@@ -273,6 +292,14 @@ async function copyLastCsv() {
 }
 
 async function sendSimple(cmd) {
+  rxBuffer = "";
+  await writeBleText(cmd);
+}
+
+async function sendCustomCmd() {
+  const el = document.getElementById("txtCmd");
+  const cmd = el.value.trim();
+  if (!cmd) return;
   rxBuffer = "";
   await writeBleText(cmd);
 }
