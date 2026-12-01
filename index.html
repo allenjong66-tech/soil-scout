@@ -32,7 +32,7 @@
 </head>
 <body>
 
-<h1>茶園水文偵測儀 (BLE 4.0) v6</h1>
+<h1>茶園水文偵測儀 (BLE 4.0) v8</h1>
 
 <div class="card">
   <div class="row">
@@ -329,7 +329,8 @@ async function syncPhoneTime() {
   const dd = pad(now.getDate());
   const hh = pad(now.getHours());
   const mi = pad(now.getMinutes());
-  const cmd = "TIME " + yy + mm + dd + hh + mi;
+  const ss = pad(now.getSeconds());
+  const cmd = "TIME " + yy + mm + dd + hh + mi + ss;
   rxBuffer = "";
   await writeBleText(cmd);
   document.getElementById("liveMeta").textContent = "已送出校時：" + cmd;
@@ -342,6 +343,10 @@ async function dumpCsv(cmd) {
   document.getElementById("csvStatus").textContent = "已送出 " + cmd + "，等待回傳...";
   resetCsvTimeout();
   await writeBleText(cmd);
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 </script>
 </body>
