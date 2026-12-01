@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>茶園水文先遣偵測儀 - BLE 工具</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 14px; background: #f3f6f4; color: #1f2d24; }
+  h1 { font-size: 18px; margin: 0 0 10px; color: #164e2e; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    flex: 1 1 auto; min-height: 44px; padding: 10px 12px; border: none; border-radius: 8px;
+    font-size: 15px; font-weight: 600; cursor: pointer; background: #1e7a46; color: #fff;
+  }
+  button.sec { background: #3b5b49; }
+  button.warn { background: #c25b1a; }
+  button.gray { background: #6b7b71; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .status { font-size: 14px; padding: 8px 10px; border-radius: 8px; background: #eef3ef; margin-top: 8px; word-break: break-all; }
+  .grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .box { background: #f6faf7; border: 1px solid #d7e6dc; border-radius: 8px; padding: 10px; text-align: center; }
+  .box .lbl { font-size: 12px; color: #566b5e; }
+  .box .val { font-size: 20px; font-weight: 700; color: #14532d; margin-top: 2px; }
+  pre {
+    background: #141b17; color: #ccebd7; padding: 10px; border-radius: 8px;
+    font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0;
+  }
+  .hint { font-size: 12px; color: #5b6e62; margin-top: 6px; line-height: 1.45; }
+</style>
+</head>
+<body>
+
+<h1>茶園水文偵測儀 (BLE 4.0)</h1>
+
+<div class="card">
+  <div class="row">
+    <button id="btnConnect" onclick="connectBle()">1. 連線偵測儀</button>
+    <button id="btnDisconnect" class="gray" onclick="disconnectBle()" disabled>斷開</button>
+  </div>
+  <div id="connStatus" class="status">尚未連線（請先打開側面 SW2 並按一下 SW1）</div>
+  <div class="hint">iPhone 請使用免費 App「<b>Bluefy</b>」開啟本頁；Android 請用 Chrome。</div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button id="btnStatus" class="sec" onclick="sendSimple('STATUS')" disabled>查詢狀態 (?)</button>
+    <button id="btnSyncTime" class="sec" onclick="syncPhoneTime()" disabled>一鍵同步手機時間</button>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <button id="btnNow" onclick="sendSimple('NOW')" disabled>即時量測 4 深度 (NOW)</button>
+  </div>
+  <div class="grid4">
+    <div class="box"><div class="lbl">5 cm</div><div class="val" id="m5">--</div></div>
+    <div class="box"><div class="lbl">10 cm</div><div class="val" id="m10">--</div></div>
+    <div class="box"><div class="lbl">15 cm</div><div class="val" id="m15">--</div></div>
+    <div class="box"><div class="lbl">20 cm</div><div class="val" id="m20">--</div></div>
+  </div>
+  <div id="liveMeta" class="status">即時資訊：--</div>
+</div>
+
+<div class="card">
+  <div style="font-weight:700; margin-bottom:8px;">匯出標準 Excel CSV</div>
+  <div class="row">
+    <button id="btnR7" onclick="dumpCsv('R7')" disabled>最近 7 天 (R7)</button>
+    <button id="btnR21" onclick="dumpCsv('R21')" disabled>最近 21 天 (R21)</button>
+    <button id="btnRall" class="warn" onclick="dumpCsv('RALL')" disabled>全部資料 (RALL)</button>
+  </div>
+  <div id="csvStatus" class="status">待命（點上方按鈕後會自動接收並下載 .csv）</div>
+  <div class="row" style="margin-top:8px;">
+    <button id="btnSaveAgain" class="gray" onclick="downloadLastCsv()" disabled>重新下載 CSV</button>
+    <button id="btnCopyCsv" class="gray" onclick="copyLastCsv()" disabled>複製純文字 CSV</button>
+  </div>
+</div>
+
+<div class="card">
+  <div style="font-weight:700;">接收紀錄預覽</div>
+  <pre id="logBox">(尚未接收資料)</pre>
+</div>
+
+<script>
+const HM10_SERVICE = 0xFFE0;
+const HM10_CHAR    = 0xFFE1;
+
+let bleDevice = null;
+let bleChar   = null;
+let rxBuffer  = "";
+let csvMode   = false;
+let csvLines  = [];
+let csvTimer  = null;
+let lastCsvText = "";
+
+function setConnectedUI(on) {
+  document.getElementById("btnConnect").disabled    = on;
+  document.getElementById("btnDisconnect").disabled = !on;
+  document.getElementById("btnStatus").disabled     = !on;
+  document.getElementById("btnSyncTime").disabled   = !on;
+  document.getElementById("btnNow").disabled        = !on;
+  document.getElementById("btnR7").disabled         = !on;
+  document.getElementById("btnR21").disabled        = !on;
+  document.getElementById("btnRall").disabled       = !on;
+}
+
+function appendLog(txt) {
+  const box = document.getElementById("logBox");
+  if (box.textContent === "(尚未接收資料)") box.textContent = "";
+  box.textContent += txt;
+  box.scrollTop = box.scrollHeight;
+}
+
+async function connectBle() {
+  if (!navigator.bluetooth) {
+    alert("此瀏覽器不支援 Web Bluetooth！\niPhone 請用「Bluefy」App 開啟；Android 請用 Chrome。");
+    return;
+  }
+  try {
+    document.getElementById("connStatus").textContent = "搜尋藍牙裝置中...";
+    bleDevice = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [HM10_SERVICE]
+    });
+    bleDevice.addEventListener("gattserverdisconnected", onDisconnected);
+    const server  = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(HM10_SERVICE);
+    bleChar       = await service.getCharacteristic(HM10_CHAR);
+    await bleChar.startNotifications();
+    bleChar.addEventListener("characteristicvaluechanged", onBleNotify);
+
+    setConnectedUI(true);
+    document.getElementById("connStatus").textContent = "已連線：" + (bleDevice.name || "HM-10");
+  } catch (err) {
+    document.getElementById("connStatus").textContent = "連線失敗：" + err.message;
+  }
+}
+
+function disconnectBle() {
+  if (bleDevice && bleDevice.gatt.connected) {
+    bleDevice.gatt.disconnect();
+  }
+}
+
+function onDisconnected() {
+  bleChar = null;
+  setConnectedUI(false);
+  document.getElementById("connStatus").textContent = "藍牙已斷線";
+}
+
+async function writeBleText(text) {
+  if (!bleChar) return;
+  const enc = new TextEncoder();
+  const data = enc.encode(text);
+  for (let i = 0; i < data.length; i += 20) {
+    const chunk = data.slice(i, i + 20);
+    if (bleChar.properties.writeWithoutResponse && bleChar.writeValueWithoutResponse) {
+      await bleChar.writeValueWithoutResponse(chunk);
+    } else {
+      await bleChar.writeValue(chunk);
+    }
+  }
+}
+
+function onBleNotify(event) {
+  const dec = new TextDecoder("utf-8");
+  const chunk = dec.decode(event.target.value);
+  rxBuffer += chunk;
+
+  let idx;
+  while ((idx = rxBuffer.indexOf("\n")) >= 0) {
+    const line = rxBuffer.slice(0, idx).replace(/\r/g, "").trim();
+    rxBuffer = rxBuffer.slice(idx + 1);
+    if (line.length > 0) handleLine(line);
+  }
+}
+
+function handleLine(line) {
+  appendLog(line + "\n");
+
+  if (line.startsWith("NOW |")) {
+    const m1 = line.match(/5cm:([\d.]+)%/);
+    const m2 = line.match(/10cm:([\d.]+)%/);
+    const m3 = line.match(/15cm:([\d.]+)%/);
+    const m4 = line.match(/20cm:([\d.]+)%/);
+    if (m1) document.getElementById("m5").textContent  = m1[1] + "%";
+    if (m2) document.getElementById("m10").textContent = m2[1] + "%";
+    if (m3) document.getElementById("m15").textContent = m3[1] + "%";
+    if (m4) document.getElementById("m20").textContent = m4[1] + "%";
+    document.getElementById("liveMeta").textContent = line;
+  } else if (line.startsWith("SCOUT ")) {
+    document.getElementById("liveMeta").textContent = line;
+  }
+
+  if (csvMode) {
+    if (line === "END") {
+      finishCsv();
+    } else if (line !== "(NO LOGS)") {
+      csvLines.push(line);
+      document.getElementById("csvStatus").textContent = "接收中... 已收到 " + csvLines.length + " 行";
+      resetCsvTimeout();
+    }
+  }
+}
+
+function resetCsvTimeout() {
+  if (csvTimer) clearTimeout(csvTimer);
+  csvTimer = setTimeout(() => {
+    if (csvMode) finishCsv();
+  }, 2500);
+}
+
+function finishCsv() {
+  csvMode = false;
+  if (csvTimer) { clearTimeout(csvTimer); csvTimer = null; }
+  if (csvLines.length === 0) {
+    document.getElementById("csvStatus").textContent = "沒有收到任何紀錄";
+    return;
+  }
+  lastCsvText = csvLines.join("\r\n") + "\r\n";
+  document.getElementById("btnSaveAgain").disabled = false;
+  document.getElementById("btnCopyCsv").disabled   = false;
+  document.getElementById("csvStatus").textContent = "完成！共 " + (csvLines.length - 1) + " 筆資料，正在存檔...";
+  downloadLastCsv();
+}
+
+function downloadLastCsv() {
+  if (!lastCsvText) return;
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const fname = "scout_" + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + "_" + pad(now.getHours()) + pad(now.getMinutes()) + ".csv";
+  const blob = new Blob(["\uFEFF" + lastCsvText], { type: "text/csv;charset=utf-8;" });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement("a");
+  a.href = url;
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copyLastCsv() {
+  if (!lastCsvText) return;
+  try {
+    await navigator.clipboard.writeText(lastCsvText);
+    document.getElementById("csvStatus").textContent = "已複製標準 CSV 到剪貼簿！";
+  } catch (e) {
+    alert("複製失敗，請改用「重新下載 CSV」");
+  }
+}
+
+async function sendSimple(cmd) {
+  rxBuffer = "";
+  await writeBleText(cmd);
+}
+
+async function syncPhoneTime() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const yy = pad(now.getFullYear() % 100);
+  const mm = pad(now.getMonth() + 1);
+  const dd = pad(now.getDate());
+  const hh = pad(now.getHours());
+  const mi = pad(now.getMinutes());
+  const cmd = "TIME " + yy + mm + dd + hh + mi;
+  rxBuffer = "";
+  await writeBleText(cmd);
+  document.getElementById("liveMeta").textContent = "已送出校時：" + cmd;
+}
+
+async function dumpCsv(cmd) {
+  csvMode  = true;
+  csvLines = [];
+  rxBuffer = "";
+  document.getElementById("csvStatus").textContent = "已送出 " + cmd + "，等待回傳...";
+  resetCsvTimeout();
+  await writeBleText(cmd);
+}
+</script>
+</body>
+</html>
