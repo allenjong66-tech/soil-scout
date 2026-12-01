@@ -32,7 +32,7 @@
 </head>
 <body>
 
-<h1>茶園水文偵測儀 (BLE 4.0) v4</h1>
+<h1>茶園水文偵測儀 (BLE 4.0) v5</h1>
 
 <div class="card">
   <div class="row">
@@ -75,22 +75,23 @@
 </div>
 
 <div class="card">
-  <div style="font-weight:700; margin-bottom:8px;">探頭站號設定 / 自訂指令 (單接 1 支用)</div>
+  <div style="font-weight:700;">接收紀錄預覽</div>
+  <pre id="logBox">(尚未接收資料)</pre>
+</div>
+
+<div class="card">
+  <div style="font-weight:700; margin-bottom:8px;">工程設定：探頭站號 / 自訂指令 (單接 1 支用)</div>
   <div class="row">
-    <button id="btnId1" class="sec" onclick="sendSimple('SETID 1')" disabled>SETID 1</button>
-    <button id="btnId2" class="sec" onclick="sendSimple('SETID 2')" disabled>SETID 2</button>
-    <button id="btnId3" class="sec" onclick="sendSimple('SETID 3')" disabled>SETID 3</button>
-    <button id="btnId4" class="sec" onclick="sendSimple('SETID 4')" disabled>SETID 4</button>
+    <button id="btnId1" class="sec" onclick="confirmSetId(1)" disabled>SETID 1</button>
+    <button id="btnId2" class="sec" onclick="confirmSetId(2)" disabled>SETID 2</button>
+    <button id="btnId3" class="sec" onclick="confirmSetId(3)" disabled>SETID 3</button>
+    <button id="btnId4" class="sec" onclick="confirmSetId(4)" disabled>SETID 4</button>
   </div>
+  <div id="setidStatus" class="status">待命（設定前請確認只單獨接 1 支探頭）</div>
   <div class="row" style="margin-top:8px;">
     <input id="txtCmd" type="text" placeholder="輸入指令 (如 TIME 2612011500 / CLEAR YES)" style="flex:1 1 60%; min-height:44px; padding:8px 10px; border:1px solid #bfd2c5; border-radius:8px; font-size:14px;">
     <button id="btnSendCmd" onclick="sendCustomCmd()" disabled>送出</button>
   </div>
-</div>
-
-<div class="card">
-  <div style="font-weight:700;">接收紀錄預覽</div>
-  <pre id="logBox">(尚未接收資料)</pre>
 </div>
 
 <script>
@@ -209,8 +210,11 @@ function handleLine(line) {
     if (m3) document.getElementById("m15").textContent = m3[1] + "%";
     if (m4) document.getElementById("m20").textContent = m4[1] + "%";
     document.getElementById("liveMeta").textContent = line;
-  } else if (line.startsWith("SCOUT ")) {
+  } else if (line.startsWith("SCOUT ") || line.startsWith("TIME ") || line.startsWith("EEPROM ")) {
     document.getElementById("liveMeta").textContent = line;
+  } else if (line.startsWith("SETID ")) {
+    document.getElementById("liveMeta").textContent = line;
+    document.getElementById("setidStatus").textContent = line;
   }
 
   if (csvMode) {
@@ -294,6 +298,14 @@ async function copyLastCsv() {
 async function sendSimple(cmd) {
   rxBuffer = "";
   await writeBleText(cmd);
+}
+
+async function confirmSetId(id) {
+  if (!confirm("確定要將目前連接的探頭站號改為 ID " + id + " 嗎？\n(請確認一次只單接 1 支探頭)")) {
+    return;
+  }
+  document.getElementById("setidStatus").textContent = "正在設定 SETID " + id + "...";
+  await sendSimple("SETID " + id);
 }
 
 async function sendCustomCmd() {
