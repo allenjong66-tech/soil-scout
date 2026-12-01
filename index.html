@@ -32,7 +32,7 @@
 </head>
 <body>
 
-<h1>茶園水文偵測儀 (BLE 4.0)</h1>
+<h1>茶園水文偵測儀 (BLE 4.0) v2</h1>
 
 <div class="card">
   <div class="row">
@@ -80,8 +80,8 @@
 </div>
 
 <script>
-const HM10_SERVICE = 0xFFE0;
-const HM10_CHAR    = 0xFFE1;
+const HM10_SERVICE = "0000ffe0-0000-1000-8000-00805f9b34fb";
+const HM10_CHAR    = "0000ffe1-0000-1000-8000-00805f9b34fb";
 
 let bleDevice = null;
 let bleChar   = null;
@@ -115,14 +115,17 @@ async function connectBle() {
     return;
   }
   try {
-    document.getElementById("connStatus").textContent = "搜尋藍牙裝置中...";
+    document.getElementById("connStatus").textContent = "Step 1: 搜尋藍牙裝置...";
     bleDevice = await navigator.bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: [HM10_SERVICE]
     });
     bleDevice.addEventListener("gattserverdisconnected", onDisconnected);
+    document.getElementById("connStatus").textContent = "Step 2: 連接 GATT...";
     const server  = await bleDevice.gatt.connect();
+    document.getElementById("connStatus").textContent = "Step 3: 取得 FFE0 服務...";
     const service = await server.getPrimaryService(HM10_SERVICE);
+    document.getElementById("connStatus").textContent = "Step 4: 取得 FFE1 通道...";
     bleChar       = await service.getCharacteristic(HM10_CHAR);
     await bleChar.startNotifications();
     bleChar.addEventListener("characteristicvaluechanged", onBleNotify);
@@ -130,7 +133,8 @@ async function connectBle() {
     setConnectedUI(true);
     document.getElementById("connStatus").textContent = "已連線：" + (bleDevice.name || "HM-10");
   } catch (err) {
-    document.getElementById("connStatus").textContent = "連線失敗：" + err.message;
+    const msg = (err && err.message) ? err.message : String(err);
+    document.getElementById("connStatus").textContent += " | 失敗：" + msg;
   }
 }
 
