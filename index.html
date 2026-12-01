@@ -32,7 +32,7 @@
 </head>
 <body>
 
-<h1>茶園水文偵測儀 (BLE 4.0) v5</h1>
+<h1>茶園水文偵測儀 (BLE 4.0) v6</h1>
 
 <div class="card">
   <div class="row">
@@ -312,6 +312,11 @@ async function sendCustomCmd() {
   const el = document.getElementById("txtCmd");
   const cmd = el.value.trim();
   if (!cmd) return;
+  const up = cmd.toUpperCase();
+  if (up === "RALL" || /^R\d+$/.test(up)) {
+    await dumpCsv(up);
+    return;
+  }
   rxBuffer = "";
   await writeBleText(cmd);
 }
